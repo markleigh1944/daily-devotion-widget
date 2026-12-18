@@ -70,30 +70,33 @@ widget = {
     const sideW = Math.min(150, W * 0.32), textW = low ? W - 2 * E - sideW - 16 : W - 2 * E;
     const headH = low ? 0 : Math.max(hasLeaf ? (large ? 82 : 46) : 0, (dated ? 24 : 0) + 2 * heroSz * 1.2) + (large ? 16 : 12);
     const listH = H - (low ? 12 : E) - headH, fs = Math.min(ctx.fontScale, 1.3);
-    const tiny = textW < 125, bodySz = tiny ? 13 : 15, vSz = tiny ? 13 : W >= 250 ? 17 : 15, lineH = 1.3 * vSz * fs, perRow = Math.max(1, Math.min(4, Math.floor((listH / (f === "small" || low ? 1 : f === "wide" ? 2 : 4) - 12) / lineH)));
-    // Each paragraph is wrapped into rows of 3 lines at most, so every row shows whole and the list ends on a whole row.
+    const tiny = textW < 125, bodySz = tiny ? 13 : 15, vSz = tiny ? 13 : W >= 250 && H >= 280 ? 17 : 15, lineH = 1.3 * vSz * fs;
+    const most = Math.max(2, Math.floor((listH - 16) / lineH));   // the most lines a row may take and still show whole
+    // How many lines a text takes, by word wrap at a safe letter width.
+    const linesOf = (text, size) => {
+      const per = Math.max(8, Math.floor(textW / (0.72 * size * fs)));
+      let n = 1, line = 0;
+      for (const w of text.split(" ")) { if (line && line + 1 + w.length > per) { n++; line = w.length; } else line += (line ? 1 : 0) + w.length; }
+      return n;
+    };
+    // A paragraph flows as one text where it fits; else it is split between whole sentences (or clauses), never mid-line.
     const chunk = (text, size) => {
-      const per = Math.max(8, Math.floor(textW / (0.64 * size * fs))), out = [];
-      let lines = [], line = "";
-      for (const w of text.split(" ")) {
-        if (line && (line + " " + w).length > per) { lines.push(line); line = w; if (lines.length === perRow) { out.push(lines.join(" ")); lines = []; } }
-        else line = line ? line + " " + w : w;
-      }
-      if (line) lines.push(line);
-      if (lines.length) out.push(lines.join(" "));
+      const parts = text.split(/(?<=[.!?;:”])\s+/).flatMap(s => linesOf(s, size) <= most ? [s] : s.split(/(?<=,)\s+/)).flatMap(s => linesOf(s, size) <= most ? [s] : s.split(" ")), out = [];
+      let cur = "";
+      for (const p of parts) { const next = cur ? cur + " " + p : p; if (cur && linesOf(next, size) > most) { out.push(cur); cur = p; } else cur = next; }
+      if (cur) out.push(cur);
       return out;
     };
-    const para = (k, text, size, weight, color) => chunk(text, size).map((t, i) => ({ k: k + i, node: say(t, size, weight, color, M, { maxLines: perRow, lineHeight: size * 1.3 }) }));
+    const para = (k, text, size, weight, color, gap) => chunk(text, size).map((t, i, all) => ({ k: k + i, node: say(t, size, weight, color, M.padding({ bottom: i === all.length - 1 ? gap : 12 }), { maxLines: most + 2, lineHeight: size * 1.3 }) }));
     // The day's reading, top to bottom: the verse, its reference, the writer's words, then the reflection.
     const rows = [
-      ...para("v", verse, vSz, SemiBold, K.ink),
-      ...para("r", ref + " (ESV)", bodySz, Normal, K.soft),
-      ...para("q", "“" + words + "”", bodySz, SemiBold, K.accent),
-      ...para("w", "— " + who, bodySz, Normal, K.soft),
-      ...para("t", thought, bodySz, Normal, K.ink),
+      ...para("v", verse, vSz, SemiBold, K.ink, 12),
+      ...para("r", ref + " (ESV)", bodySz, Normal, K.soft, 20),
+      ...para("q", "“" + words + "”", bodySz, SemiBold, K.accent, 12),
+      ...para("w", "— " + who, bodySz, Normal, K.soft, 20),
+      ...para("t", thought, bodySz, Normal, K.ink, 20),
     ];
-    const rowH = perRow * lineH + 12, k = Math.max(1, Math.floor(listH / rowH));
-    const list = m => LazyColumn(m, items(rows, { key: r => r.k }, r => Box(M.fillMaxWidth().fillParentMaxHeight(1 / k), { contentAlignment: Alignment.TopStart }, r.node)));
+    const list = m => LazyColumn(m, items(rows, { key: r => r.k }, r => Box(M.fillMaxWidth(), r.node)));
     const heroText = (sz, lines) => say(ref, sz, Bold, K.ink, M, { maxLines: lines, autoSize: TextAutoSize.StepBased({ minFontSize: 13, maxFontSize: sz }) });
     const head = Column(M.weight(1), { verticalArrangement: Arrangement.spacedBy(4) },
       dated ? say(hasLeaf ? "Daily devotion" : date, heroSz === 20 ? 17 : 15, Normal, K.soft) : null,
